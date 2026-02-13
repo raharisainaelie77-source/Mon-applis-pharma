@@ -16,6 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import { router } from "expo-router";
 import Colors from "@/constants/colors";
 import { usePharmacy } from "@/lib/pharmacy-context";
 import { useAuth } from "@/lib/auth-context";
@@ -141,7 +142,7 @@ export default function SalesScreen() {
           onPress={() => {
             Alert.alert("Deconnexion", "Voulez-vous vous deconnecter ?", [
               { text: "Annuler", style: "cancel" },
-              { text: "Oui", style: "destructive", onPress: logout },
+              { text: "Oui", style: "destructive", onPress: async () => { await logout(); router.replace("/login"); } },
             ]);
           }}
           style={styles.logoutBtn}

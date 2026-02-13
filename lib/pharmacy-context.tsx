@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, ReactNode } from "react";
 import type { Medication, Sale } from "./types";
-import { apiRequest, getApiUrl } from "./query-client";
+import { getApiUrl } from "./query-client";
+import { getAuthToken } from "./auth-context";
 import { fetch } from "expo/fetch";
 
 interface PharmacyContextValue {
@@ -17,6 +18,24 @@ interface PharmacyContextValue {
 
 const PharmacyContext = createContext<PharmacyContextValue | null>(null);
 
+function authHeaders(): Record<string, string> {
+  const token = getAuthToken();
+  if (token) return { Authorization: `Bearer ${token}` };
+  return {};
+}
+
+async function authFetch(path: string, options: RequestInit = {}): Promise<Response> {
+  const baseUrl = getApiUrl();
+  const url = new URL(path, baseUrl);
+  return fetch(url.toString(), {
+    ...options,
+    headers: {
+      ...authHeaders(),
+      ...(options.headers || {}),
+    },
+  });
+}
+
 export function PharmacyProvider({ children }: { children: ReactNode }) {
   const [medications, setMedications] = useState<Medication[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
@@ -24,17 +43,16 @@ export function PharmacyProvider({ children }: { children: ReactNode }) {
 
   const refreshData = useCallback(async () => {
     try {
-      const baseUrl = getApiUrl();
       const [medsRes, salesRes] = await Promise.all([
-        fetch(new URL("/api/medications", baseUrl).toString(), { credentials: "include" }),
-        fetch(new URL("/api/sales", baseUrl).toString(), { credentials: "include" }),
+        authFetch("/api/medications").catch(() => null),
+        authFetch("/api/sales").catch(() => null),
       ]);
 
-      if (medsRes.ok) {
+      if (medsRes && medsRes.ok) {
         const medsData = await medsRes.json();
         setMedications(medsData);
       }
-      if (salesRes.ok) {
+      if (salesRes && salesRes.ok) {
         const salesData = await salesRes.json();
         setSales(salesData);
       }
@@ -49,25 +67,53 @@ export function PharmacyProvider({ children }: { children: ReactNode }) {
   }, [refreshData]);
 
   const addMedication = useCallback(async (med: { name: string; category: string; price: number; stock: number }) => {
-    const res = await apiRequest("POST", "/api/medications", med);
+    const res = await authFetch("/api/medications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(med),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message);
+    }
     const newMed = await res.json();
     setMedications((prev) => [...prev, newMed].sort((a, b) => a.name.localeCompare(b.name)));
     return newMed;
   }, []);
 
   const updateMedication = useCallback(async (id: string, data: Partial<{ name: string; category: string; price: number; stock: number }>) => {
-    const res = await apiRequest("PUT", `/api/medications/${id}`, data);
+    const res = await authFetch(`/api/medications/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message);
+    }
     const updated = await res.json();
     setMedications((prev) => prev.map((m) => (m.id === id ? updated : m)));
   }, []);
 
   const deleteMedication = useCallback(async (id: string) => {
-    await apiRequest("DELETE", `/api/medications/${id}`);
+    const res = await authFetch(`/api/medications/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message);
+    }
     setMedications((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
   const addSale = useCallback(async (sale: { medicationId: string; medicationName: string; quantity: number; unitPrice: number; totalPrice: number }) => {
-    const res = await apiRequest("POST", "/api/sales", sale);
+    const res = await authFetch("/api/sales", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sale),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message);
+    }
     const newSale = await res.json();
     setSales((prev) => [newSale, ...prev]);
     setMedications((prev) =>
@@ -79,7 +125,11 @@ export function PharmacyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteSale = useCallback(async (id: string) => {
-    await apiRequest("DELETE", `/api/sales/${id}`);
+    const res = await authFetch(`/api/sales/${id}`, { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.message);
+    }
     setSales((prev) => prev.filter((s) => s.id !== id));
   }, []);
 

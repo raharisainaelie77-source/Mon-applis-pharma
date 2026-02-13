@@ -1,7 +1,6 @@
 import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "node:http";
-import session from "express-session";
-import connectPgSimple from "connect-pg-simple";
+import { randomBytes } from "crypto";
 import { pool } from "./db";
 import {
   createUser,
@@ -19,40 +18,28 @@ import {
 } from "./storage";
 import { insertMedicationSchema, insertSaleSchema, loginSchema } from "@shared/schema";
 
-declare module "express-session" {
-  interface SessionData {
-    userId: string;
-  }
+const tokenStore = new Map<string, { userId: string; expiresAt: number }>();
+
+function generateToken(): string {
+  return randomBytes(32).toString("hex");
 }
 
 function requireAuth(req: Request, res: Response, next: NextFunction) {
-  if (!req.session.userId) {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
     return res.status(401).json({ message: "Non autorise" });
   }
+  const token = authHeader.slice(7);
+  const session = tokenStore.get(token);
+  if (!session || session.expiresAt < Date.now()) {
+    if (session) tokenStore.delete(token);
+    return res.status(401).json({ message: "Session expiree" });
+  }
+  (req as any).userId = session.userId;
   next();
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
-  const PgStore = connectPgSimple(session);
-
-  app.use(
-    session({
-      store: new PgStore({
-        pool: pool as any,
-        createTableIfMissing: true,
-      }),
-      secret: process.env.SESSION_SECRET || "pharma-secret-key-change-me",
-      resave: false,
-      saveUninitialized: false,
-      cookie: {
-        maxAge: 7 * 24 * 60 * 60 * 1000,
-        httpOnly: true,
-        sameSite: "none",
-        secure: true,
-      },
-    })
-  );
-
   app.post("/api/auth/register", async (req: Request, res: Response) => {
     try {
       const { username, password } = loginSchema.parse(req.body);
@@ -64,11 +51,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const user = await createUser({ username, password, fullName });
-      req.session.userId = user.id;
+      const token = generateToken();
+      tokenStore.set(token, { userId: user.id, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+
       return res.json({
         id: user.id,
         username: user.username,
         fullName: user.fullName,
+        token,
       });
     } catch (error: any) {
       return res.status(400).json({ message: error.message || "Erreur lors de l'inscription" });
@@ -89,30 +79,32 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ message: "Identifiants incorrects" });
       }
 
-      req.session.userId = user.id;
+      const token = generateToken();
+      tokenStore.set(token, { userId: user.id, expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000 });
+
       return res.json({
         id: user.id,
         username: user.username,
         fullName: user.fullName,
+        token,
       });
     } catch (error: any) {
       return res.status(400).json({ message: error.message || "Erreur de connexion" });
     }
   });
 
-  app.post("/api/auth/logout", (req: Request, res: Response) => {
-    req.session.destroy((err) => {
-      if (err) return res.status(500).json({ message: "Erreur lors de la deconnexion" });
-      res.clearCookie("connect.sid");
-      return res.json({ message: "Deconnecte" });
-    });
+  app.post("/api/auth/logout", requireAuth, (req: Request, res: Response) => {
+    const authHeader = req.headers.authorization;
+    if (authHeader) {
+      const token = authHeader.slice(7);
+      tokenStore.delete(token);
+    }
+    return res.json({ message: "Deconnecte" });
   });
 
-  app.get("/api/auth/me", async (req: Request, res: Response) => {
-    if (!req.session.userId) {
-      return res.status(401).json({ message: "Non autorise" });
-    }
-    const user = await getUserById(req.session.userId);
+  app.get("/api/auth/me", requireAuth, async (req: Request, res: Response) => {
+    const userId = (req as any).userId;
+    const user = await getUserById(userId);
     if (!user) {
       return res.status(401).json({ message: "Utilisateur introuvable" });
     }

@@ -10,7 +10,7 @@ import Colors from "@/constants/colors";
 function NativeTabLayout() {
   return (
     <NativeTabs>
-      <NativeTabs.Trigger name="index">
+      <NativeTabs.Trigger name="sales">
         <Icon sf={{ default: "cart", selected: "cart.fill" }} />
         <Label>Ventes</Label>
       </NativeTabs.Trigger>
@@ -63,7 +63,7 @@ function ClassicTabLayout() {
       }}
     >
       <Tabs.Screen
-        name="index"
+        name="sales"
         options={{
           title: "Ventes",
           tabBarIcon: ({ color, size }) => (
