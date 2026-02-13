@@ -166,7 +166,7 @@ export default function MedicationsScreen() {
     setSaving(true);
     try {
       if (editMed) {
-        await updateMedication({ ...editMed, name: name.trim(), price: p, stock: s, category });
+        await updateMedication(editMed.id, { name: name.trim(), price: p, stock: s, category });
       } else {
         await addMedication({ name: name.trim(), price: p, stock: s, category });
       }

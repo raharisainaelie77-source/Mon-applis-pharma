@@ -18,6 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import Colors from "@/constants/colors";
 import { usePharmacy } from "@/lib/pharmacy-context";
+import { useAuth } from "@/lib/auth-context";
 import type { Medication, Sale } from "@/lib/types";
 
 function SaleItem({ sale }: { sale: Sale }) {
@@ -49,7 +50,8 @@ function SaleItem({ sale }: { sale: Sale }) {
 
 export default function SalesScreen() {
   const insets = useSafeAreaInsets();
-  const { medications, sales, loading, addSale } = usePharmacy();
+  const { medications, sales, loading, addSale, refreshData } = usePharmacy();
+  const { user, logout } = useAuth();
   const [showModal, setShowModal] = useState(false);
   const [selectedMed, setSelectedMed] = useState<Medication | null>(null);
   const [quantity, setQuantity] = useState("1");
@@ -125,14 +127,27 @@ export default function SalesScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top + webTopInset }]}>
       <View style={styles.header}>
-        <Text style={styles.greeting}>Ventes du jour</Text>
-        <Text style={styles.dateText}>
-          {new Date().toLocaleDateString("fr-FR", {
-            weekday: "long",
-            day: "numeric",
-            month: "long",
-          })}
-        </Text>
+        <View>
+          <Text style={styles.greeting}>Ventes du jour</Text>
+          <Text style={styles.dateText}>
+            {new Date().toLocaleDateString("fr-FR", {
+              weekday: "long",
+              day: "numeric",
+              month: "long",
+            })}
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => {
+            Alert.alert("Deconnexion", "Voulez-vous vous deconnecter ?", [
+              { text: "Annuler", style: "cancel" },
+              { text: "Oui", style: "destructive", onPress: logout },
+            ]);
+          }}
+          style={styles.logoutBtn}
+        >
+          <Ionicons name="log-out-outline" size={20} color={Colors.danger} />
+        </Pressable>
       </View>
 
       <View style={styles.statsRow}>
@@ -331,9 +346,20 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.background,
   },
   header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     paddingHorizontal: 20,
     paddingTop: 12,
     paddingBottom: 8,
+  },
+  logoutBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: Colors.dangerLight,
+    alignItems: "center",
+    justifyContent: "center",
   },
   greeting: {
     fontSize: 26,
