@@ -1,16 +1,17 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, ReactNode } from "react";
 import type { Medication, Sale } from "./types";
-import * as Storage from "./storage";
+import { apiRequest, getApiUrl } from "./query-client";
+import { fetch } from "expo/fetch";
 
 interface PharmacyContextValue {
   medications: Medication[];
   sales: Sale[];
   loading: boolean;
   refreshData: () => Promise<void>;
-  addMedication: (med: Omit<Medication, "id">) => Promise<Medication>;
-  updateMedication: (med: Medication) => Promise<void>;
+  addMedication: (med: { name: string; category: string; price: number; stock: number }) => Promise<Medication>;
+  updateMedication: (id: string, data: Partial<{ name: string; category: string; price: number; stock: number }>) => Promise<void>;
   deleteMedication: (id: string) => Promise<void>;
-  addSale: (sale: Omit<Sale, "id">) => Promise<Sale>;
+  addSale: (sale: { medicationId: string; medicationName: string; quantity: number; unitPrice: number; totalPrice: number }) => Promise<Sale>;
   deleteSale: (id: string) => Promise<void>;
 }
 
@@ -22,35 +23,53 @@ export function PharmacyProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const refreshData = useCallback(async () => {
-    const [meds, sls] = await Promise.all([Storage.getMedications(), Storage.getSales()]);
-    setMedications(meds);
-    setSales(sls);
-    setLoading(false);
+    try {
+      const baseUrl = getApiUrl();
+      const [medsRes, salesRes] = await Promise.all([
+        fetch(new URL("/api/medications", baseUrl).toString(), { credentials: "include" }),
+        fetch(new URL("/api/sales", baseUrl).toString(), { credentials: "include" }),
+      ]);
+
+      if (medsRes.ok) {
+        const medsData = await medsRes.json();
+        setMedications(medsData);
+      }
+      if (salesRes.ok) {
+        const salesData = await salesRes.json();
+        setSales(salesData);
+      }
+    } catch {
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
     refreshData();
   }, [refreshData]);
 
-  const addMedication = useCallback(async (med: Omit<Medication, "id">) => {
-    const newMed = await Storage.addMedication(med);
-    setMedications((prev) => [...prev, newMed]);
+  const addMedication = useCallback(async (med: { name: string; category: string; price: number; stock: number }) => {
+    const res = await apiRequest("POST", "/api/medications", med);
+    const newMed = await res.json();
+    setMedications((prev) => [...prev, newMed].sort((a, b) => a.name.localeCompare(b.name)));
     return newMed;
   }, []);
 
-  const updateMedication = useCallback(async (med: Medication) => {
-    await Storage.updateMedication(med);
-    setMedications((prev) => prev.map((m) => (m.id === med.id ? med : m)));
+  const updateMedication = useCallback(async (id: string, data: Partial<{ name: string; category: string; price: number; stock: number }>) => {
+    const res = await apiRequest("PUT", `/api/medications/${id}`, data);
+    const updated = await res.json();
+    setMedications((prev) => prev.map((m) => (m.id === id ? updated : m)));
   }, []);
 
   const deleteMedication = useCallback(async (id: string) => {
-    await Storage.deleteMedication(id);
+    await apiRequest("DELETE", `/api/medications/${id}`);
     setMedications((prev) => prev.filter((m) => m.id !== id));
   }, []);
 
-  const addSale = useCallback(async (sale: Omit<Sale, "id">) => {
-    const newSale = await Storage.addSale(sale);
-    setSales((prev) => [...prev, newSale]);
+  const addSale = useCallback(async (sale: { medicationId: string; medicationName: string; quantity: number; unitPrice: number; totalPrice: number }) => {
+    const res = await apiRequest("POST", "/api/sales", sale);
+    const newSale = await res.json();
+    setSales((prev) => [newSale, ...prev]);
     setMedications((prev) =>
       prev.map((m) =>
         m.id === sale.medicationId ? { ...m, stock: Math.max(0, m.stock - sale.quantity) } : m
@@ -60,7 +79,7 @@ export function PharmacyProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const deleteSale = useCallback(async (id: string) => {
-    await Storage.deleteSale(id);
+    await apiRequest("DELETE", `/api/sales/${id}`);
     setSales((prev) => prev.filter((s) => s.id !== id));
   }, []);
 
